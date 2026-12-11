@@ -3,6 +3,7 @@ import numpy as np
 import streamlit as st
 from logic import (
     analyze_daily_gap,
+    generate_tourist_briefing,
     get_current_weather,
     get_forecast_weather,
     recommend_outfit,
@@ -34,10 +35,10 @@ with st.expander("📘 프로젝트 설명서 보기 (클릭해 보세요)"):
         """
         <div class='manual-box'>
             <ul>
-                <li><strong>프로젝트 목적:</strong> OpenWeatherMap 실시간 날씨 및 예보 API를 활용하여 <strong>개인 체질·외출 목적·일교차</strong>까지 반영한 맞춤형 옷차림을 추천합니다.</li>
+                <li><strong>프로젝트 목적:</strong> OpenWeatherMap 실시간 날씨 API와 <strong>Google Gemini AI</strong>를 결합하여, 개인 맞춤 옷차림 추천은 물론 <strong>외국인 관광객을 위한 다국어 날씨·옷차림 브리핑</strong>을 제공합니다.</li>
                 <li><strong>(1) 오늘의 옷차림 & 외출 추천:</strong> 현재 기온과 개인별 체질 보정 온도, 외출 목적(출퇴근/운동/데이트)을 종합해 최적의 복장을 안내하며, 향후 24시간 일교차 경고 및 하루 기온 변화 그래프를 제공합니다.</li>
-                <li><strong>(2) 시간대별 기온·강수 예보 분석:</strong> 향후 48시간(3시간 간격)의 기온·체감온도 변화와 강수확률(%)을 이중축 그래프로 시각화합니다.</li>
-                <li><strong>안전한 API 키 관리:</strong> Streamlit Secrets를 기본 지원하며, 인증키가 누락된 경우 사이드바에서 직접 입력할 수 있습니다.</li>
+                <li><strong>(2) AI 다국어 여행자 브리핑:</strong> 생성된 한국어 날씨 요약과 옷차림·체크리스트를 영어·일본어·중국어·스페인어로 자연스럽게 번역하여 외국인 관광객에게 안내합니다.</li>
+                <li><strong>(3) 시간대별 기온·강수 예보 분석:</strong> 향후 48시간(3시간 간격)의 기온·체감온도 변화와 강수확률(%)을 이중축 그래프로 시각화합니다.</li>
             </ul>
         </div>
         """,
@@ -64,8 +65,11 @@ SENSITIVITY_MAP = {
 
 with st.sidebar:
     st.header("🔍 조회 조건 설정")
-    default_key = st.secrets.get("weatherkey", "")
-    api_key = st.text_input("OpenWeatherMap API 키", value=default_key, type="password")
+    default_weather_key = st.secrets.get("weatherkey", "")
+    api_key = st.text_input("OpenWeatherMap API 키", value=default_weather_key, type="password")
+
+    default_gemini_key = st.secrets.get("geminikey", "")
+    gemini_key = st.text_input("Google Gemini API 키", value=default_gemini_key, type="password")
 
     st.divider()
 
@@ -162,6 +166,45 @@ if menu == "(1) 오늘의 옷차림 & 외출 추천":
     st.subheader("🎒 외출 전 필수 체크리스트")
     for item in rec["extras"]:
         st.write(f"- {item}")
+
+    # ==========================================================================
+    # 외국인 관광객을 위한 다국어 날씨·옷차림 브리핑 (Gemini AI 번역 활용)
+    # ==========================================================================
+    st.divider()
+    st.subheader("🌐 외국인 관광객을 위한 다국어 날씨·옷차림 브리핑 (Gemini AI)")
+    st.caption("한국을 방문한 외국인 여행객에게 현재 도시의 날씨와 추천 옷차림을 원하는 언어로 안내합니다.")
+
+    lang_col1, lang_col2 = st.columns([2, 1])
+    with lang_col1:
+        target_lang = st.selectbox(
+            "번역할 언어를 선택하세요",
+            ["영어 (English)", "일본어 (日本語)", "중국어 (中文)", "스페인어 (Español)"],
+            label_visibility="collapsed"
+        )
+    with lang_col2:
+        translate_btn = st.button("✨ AI 다국어 브리핑 생성하기", use_container_width=True)
+
+    if translate_btn:
+        if not gemini_key or gemini_key.strip() == "":
+            st.warning("⚠️ Google Gemini API 키가 누락되었습니다. 왼쪽 사이드바에 Gemini API 키를 입력해 주세요.")
+        else:
+            with st.spinner(f"Gemini AI가 {target_lang} 여행자 가이드를 작성 중입니다..."):
+                try:
+                    briefing_text = generate_tourist_briefing(
+                        gemini_api_key=gemini_key.strip(),
+                        target_lang=target_lang,
+                        city_label=selected_city_label,
+                        temp=temp,
+                        adjusted_temp=rec["adjusted_temp"],
+                        weather_desc=weather_desc,
+                        clothes=rec["clothes"],
+                        tip=rec["tip"],
+                        extras=rec["extras"]
+                    )
+                    st.success(f"**🗣️ {target_lang} 여행객용 날씨·옷차림 브리핑 ({selected_city_label})**")
+                    st.markdown(briefing_text)
+                except Exception as e:
+                    st.error(f"AI 브리핑 생성 중 오류가 발생했습니다. Gemini API 키를 확인해 주세요. ({e})")
 
     # 하루 동안(향후 24시간) 기온 변화 그래프
     if df_forecast is not None and not df_forecast.empty:
