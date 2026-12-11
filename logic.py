@@ -1,5 +1,6 @@
 import requests
 import pandas as pd
+from google import genai
 
 
 def get_current_weather(city: str, api_key: str):
@@ -45,12 +46,11 @@ def analyze_daily_gap(df_forecast: pd.DataFrame):
     if df_forecast is None or df_forecast.empty:
         return None
 
-    next_24h = df_forecast.head(8)  # 3시간 x 8 = 24시간
+    next_24h = df_forecast.head(8)
     max_temp = next_24h["기온(°C)"].max()
     min_temp = next_24h["기온(°C)"].min()
     temp_gap = round(max_temp - min_temp, 1)
 
-    # 저녁/밤(18시, 21시, 00시) 예보 확인
     night_df = next_24h[next_24h["시각_숫자"].isin([18, 21, 0])]
     night_min_temp = night_df["기온(°C)"].min() if not night_df.empty else min_temp
 
@@ -66,7 +66,6 @@ def recommend_outfit(feels_like: float, weather_main: str, wind_speed: float, se
     """체감온도(개인 체질 보정 포함), 외출 목적, 날씨 상태, 풍속을 바탕으로 맞춤 옷차림을 추천합니다."""
     adjusted_temp = feels_like + sensitivity_offset
 
-    # 1. 보정된 체감온도 및 외출 목적별 옷차림 결정
     if adjusted_temp >= 28:
         category = "한여름 복장"
         if purpose == "야외 운동/러닝":
@@ -127,7 +126,6 @@ def recommend_outfit(feels_like: float, weather_main: str, wind_speed: float, se
             clothes = "두꺼운 롱패딩, 헤비 아우터, 히트텍, 기모 바지, 방한용품"
         tip = "매우 춥습니다. 목도리·장갑으로 체온 손실을 막고 보온에 신경 쓰세요."
 
-    # 2. 강수 및 강풍 추가 안내
     extras = []
     if any(k in weather_main.lower() for k in ["rain", "drizzle", "thunderstorm"]):
         extras.append("☔ 비 예보가 있습니다. 우산과 방수 신발을 꼭 챙기세요.")
@@ -146,3 +144,42 @@ def recommend_outfit(feels_like: float, weather_main: str, wind_speed: float, se
         "tip": tip,
         "extras": extras
     }
+
+
+def generate_tourist_briefing(
+    gemini_api_key: str,
+    target_lang: str,
+    city_label: str,
+    temp: float,
+    adjusted_temp: float,
+    weather_desc: str,
+    clothes: str,
+    tip: str,
+    extras: list
+):
+    """Gemini AI를 활용하여 외국인 관광객용 다국어 날씨·옷차림 브리핑을 생성합니다."""
+    client = genai.Client(api_key=gemini_api_key)
+
+    extras_text = "\n".join(extras)
+    prompt = f"""
+당신은 한국을 방문한 외국인 관광객을 돕는 친절한 AI 여행 날씨 가이드입니다.
+아래 한국어 날씨 및 추천 옷차림 정보를 바탕으로, **{target_lang}**로 자연스럽고 친근하게 번역·작성된 '오늘의 여행자 날씨 & 옷차림 브리핑'을 만들어 주세요.
+
+[입력 데이터]
+- 여행 도시: {city_label}
+- 현재 날씨: {weather_desc}, 기온 {temp:.1f}°C (체감온도 {adjusted_temp:.1f}°C)
+- 추천 옷차림: {clothes}
+- 코디 및 외출 팁: {tip}
+- 필수 준비물 체크리스트:
+{extras_text}
+
+[작성 규칙]
+1. 반드시 **{target_lang}**로만 작성하세요. (한국어 원문 반복 불필요)
+2. 관광객이 한눈에 보기 쉽도록 이모지와 불릿 포인트(•)를 활용해 ① 오늘의 날씨 요약, ② 추천 여행 복장, ③ 외출 필수 체크리스트 3가지 항목으로 깔끔하게 정리하세요.
+3. 마지막 줄에는 해당 도시({city_label}) 여행을 응원하는 짧은 환영 인사 한 문장을 덧붙여 주세요.
+"""
+    response = client.models.generate_content(
+        model="gemini-3.5-flash",
+        contents=prompt
+    )
+    return response.text
