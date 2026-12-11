@@ -45,10 +45,10 @@ with st.expander("📘 프로젝트 설명서 보기 (클릭해 보세요)"):
     )
     st.error("README.md 파일에서 더 자세한 설명서를 볼 수 있습니다. (우측 상단 깃허브 아이콘 클릭)")
 
-# 사이드바 설정
+# 사이드바 설정 (부산 기본 선택)
 CITIES = {
-    "서울 (Seoul)": "Seoul",
     "부산 (Busan)": "Busan",
+    "서울 (Seoul)": "Seoul",
     "인천 (Incheon)": "Incheon",
     "대구 (Daegu)": "Daegu",
     "대전 (Daejeon)": "Daejeon",
@@ -69,7 +69,7 @@ with st.sidebar:
 
     st.divider()
 
-    selected_city_label = st.selectbox("도시를 선택하세요", list(CITIES.keys()))
+    selected_city_label = st.selectbox("도시를 선택하세요", list(CITIES.keys()), index=0)
     city_en = CITIES[selected_city_label]
 
     menu = st.radio(
@@ -163,12 +163,12 @@ if menu == "(1) 오늘의 옷차림 & 외출 추천":
     for item in rec["extras"]:
         st.write(f"- {item}")
 
-    # 하루 동안(향후 24시간) 기온 변화 그래프 추가
+    # 하루 동안(향후 24시간) 기온 변화 그래프
     if df_forecast is not None and not df_forecast.empty:
         st.divider()
         st.subheader(f"🌡️ {selected_city_label} 하루 동안(향후 24시간) 기온 변화 추이")
 
-        df_24h = df_forecast.head(8)  # 3시간 간격 x 8개 = 24시간
+        df_24h = df_forecast.head(8)
         fig, ax = plt.subplots(figsize=(12, 4.5))
         x = np.arange(len(df_24h))
 
@@ -176,7 +176,6 @@ if menu == "(1) 오늘의 옷차림 & 외출 추천":
         ax.plot(x, df_24h["체감온도(°C)"], marker="s", linestyle="--", color="orange", linewidth=2, label="체감 온도(°C)")
         ax.fill_between(x, df_24h["기온(°C)"], alpha=0.12, color="tomato")
 
-        # 각 시간대 기온 수치 라벨 표시
         for idx, val in enumerate(df_24h["기온(°C)"]):
             ax.text(idx, val + 0.4, f"{val:.1f}°", ha="center", va="bottom", fontsize=9, fontweight="bold", color="darkred")
 
