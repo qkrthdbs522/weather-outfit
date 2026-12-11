@@ -1,7 +1,12 @@
 import matplotlib.pyplot as plt
 import numpy as np
 import streamlit as st
-from logic import get_current_weather, get_forecast_weather, recommend_outfit
+from logic import (
+    analyze_daily_gap,
+    get_current_weather,
+    get_forecast_weather,
+    recommend_outfit,
+)
 
 # 배포 환경(Linux) 한글 폰트 설정
 plt.rcParams["font.family"] = "NanumGothic"
@@ -29,9 +34,9 @@ with st.expander("📘 프로젝트 설명서 보기 (클릭해 보세요)"):
         """
         <div class='manual-box'>
             <ul>
-                <li><strong>프로젝트 목적:</strong> OpenWeatherMap 실시간 날씨 API를 활용하여 단순 기온 정보를 넘어 <strong>체감온도 기반 옷차림과 외출 준비물</strong>을 추천합니다.</li>
-                <li><strong>(1) 오늘의 옷차림 & 외출 가이드:</strong> 현재 기온, 체감온도, 습도, 풍속, 날씨 상태를 종합해 단계별 복장과 우산·방한용품 지참 여부를 안내합니다.</li>
-                <li><strong>(2) 시간대별 기온·강수 예보 추이:</strong> 향후 48시간(3시간 간격)의 기온·체감온도 변화와 강수확률(%)을 이중축 그래프로 시각화하여 귀가 시간대 복장 계획을 돕습니다.</li>
+                <li><strong>프로젝트 목적:</strong> OpenWeatherMap 실시간 날씨 및 예보 API를 활용하여 <strong>개인 체질·외출 목적·일교차</strong>까지 반영한 맞춤형 옷차림을 추천합니다.</li>
+                <li><strong>(1) 오늘의 옷차림 & 외출 추천:</strong> 현재 기온과 개인별 체질 보정 온도, 외출 목적(출퇴근/운동/데이트)을 종합해 최적의 복장을 안내하며, 향후 24시간 일교차(10°C 이상) 및 밤 귀가 기온 하락 경고를 제공합니다.</li>
+                <li><strong>(2) 시간대별 기온·강수 예보 분석:</strong> 향후 48시간(3시간 간격)의 기온·체감온도 변화와 강수확률(%)을 이중축 그래프로 시각화합니다.</li>
                 <li><strong>안전한 API 키 관리:</strong> Streamlit Secrets를 기본 지원하며, 인증키가 누락된 경우 사이드바에서 직접 입력할 수 있습니다.</li>
             </ul>
         </div>
@@ -51,6 +56,12 @@ CITIES = {
     "제주 (Jeju)": "Jeju"
 }
 
+SENSITIVITY_MAP = {
+    "추위를 많이 탐 (-2°C 보정)": -2.0,
+    "보통 (0°C)": 0.0,
+    "더위를 많이 탐 (+2°C 보정)": 2.0
+}
+
 with st.sidebar:
     st.header("🔍 조회 조건 설정")
     default_key = st.secrets.get("weatherkey", "")
@@ -61,11 +72,23 @@ with st.sidebar:
     selected_city_label = st.selectbox("도시를 선택하세요", list(CITIES.keys()))
     city_en = CITIES[selected_city_label]
 
-    st.divider()
-
     menu = st.radio(
         "분석 메뉴 선택",
         ["(1) 오늘의 옷차림 & 외출 추천", "(2) 시간대별 기온·강수 예보 분석"]
+    )
+
+    st.divider()
+    st.subheader("🧍 개인 맞춤 설정")
+    sensitivity_label = st.radio(
+        "추위/더위 민감도",
+        list(SENSITIVITY_MAP.keys()),
+        index=1
+    )
+    sensitivity_offset = SENSITIVITY_MAP[sensitivity_label]
+
+    purpose = st.selectbox(
+        "외출 목적",
+        ["출퇴근/등교", "야외 운동/러닝", "데이트/나들이"]
     )
 
 if not api_key or api_key.strip() == "":
@@ -93,22 +116,47 @@ if menu == "(1) 오늘의 옷차림 & 외출 추천":
     weather_desc = data["weather"][0]["description"]
     weather_main = data["weather"][0]["main"]
 
+    # 개인 체질 및 목적 반영 추천 계산
+    rec = recommend_outfit(feels_like, weather_main, wind_speed, sensitivity_offset, purpose)
+
     st.subheader(f"📍 {selected_city_label} 실시간 날씨 요약 ({weather_desc})")
     col1, col2, col3, col4 = st.columns(4)
     col1.metric("현재 기온", f"{temp:.1f} °C")
-    col2.metric("체감 온도", f"{feels_like:.1f} °C", delta=f"{feels_like - temp:+.1f} °C")
+    col2.metric(
+        "내 맞춤 체감온도",
+        f"{rec['adjusted_temp']:.1f} °C",
+        delta=f"체질 보정 {sensitivity_offset:+.0f}°C" if sensitivity_offset != 0 else "기본 체감온도"
+    )
     col3.metric("습도", f"{humidity} %")
     col4.metric("풍속", f"{wind_speed:.1f} m/s")
+
+    # 향후 24시간 예보 기반 일교차 경고 및 귀가 시간대 복장 팁
+    df_forecast, _ = get_forecast_weather(city_en, api_key.strip())
+    gap_info = analyze_daily_gap(df_forecast)
+
+    if gap_info is not None:
+        if gap_info["temp_gap"] >= 10.0:
+            st.warning(
+                f"⚠️ 오늘은 일교차가 10°C 이상 큽니다! (향후 24시간 최고 {gap_info['max_temp']:.1f}°C / 최저 {gap_info['min_temp']:.1f}°C, 일교차 {gap_info['temp_gap']:.1f}°C) "
+                "얇은 옷을 여러 겹 겹쳐 입으세요!"
+            )
+
+        # 낮과 밤(귀가 시간대) 기온 차이에 따른 귀가 팁
+        night_drop = round(temp - gap_info["night_min_temp"], 1)
+        if night_drop >= 5.0:
+            st.info(
+                f"🌙 **귀가 시간대 복장 팁:** 밤(18시~24시)에는 기온이 **{gap_info['night_min_temp']:.1f}°C**까지 떨어집니다 "
+                f"(현재보다 {night_drop:.1f}°C 하락). 늦게 귀가하신다면 보온용 겉옷을 꼭 챙기세요."
+            )
 
     st.divider()
 
     # 옷차림 & 외출 추천 결과 출력
-    rec = recommend_outfit(feels_like, weather_main, wind_speed)
-    st.subheader(f"👔 추천 옷차림 단계 : {rec['category']}")
+    st.subheader(f"👔 [{purpose}] 추천 옷차림 : {rec['category']}")
 
     c1, c2 = st.columns(2)
     with c1:
-        st.info(f"**👕 추천 복장**\n\n{rec['clothes']}")
+        st.info(f"**👕 맞춤 추천 복장 ({sensitivity_label})**\n\n{rec['clothes']}")
     with c2:
         st.success(f"**💡 외출 코디 팁**\n\n{rec['tip']}")
 
@@ -142,7 +190,6 @@ else:
     fig, ax1 = plt.subplots(figsize=(14, 6))
     x = np.arange(len(df_forecast))
 
-    # 선그래프: 기온 및 체감온도
     l1 = ax1.plot(x, df_forecast["기온(°C)"], marker="o", color="tomato", linewidth=2, label="기온(°C)")
     l2 = ax1.plot(x, df_forecast["체감온도(°C)"], marker="s", linestyle="--", color="orange", linewidth=2, label="체감온도(°C)")
     ax1.set_ylabel("기온 (°C)")
@@ -150,7 +197,6 @@ else:
     ax1.set_xticklabels(df_forecast["시간"], rotation=45, ha="right")
     ax1.yaxis.grid(True, linestyle="--", alpha=0.6)
 
-    # 이중축 막대그래프: 강수확률(%)
     ax2 = ax1.twinx()
     bars = ax2.bar(x, df_forecast["강수확률(%)"], width=0.5, color="skyblue", alpha=0.45, label="강수확률(%)")
     ax2.set_ylabel("강수확률 (%)")
@@ -165,4 +211,5 @@ else:
     st.pyplot(fig)
 
     with st.expander("시간대별 예보 상세 데이터 표 보기"):
-        st.dataframe(df_forecast, use_container_width=True)
+        display_df = df_forecast.drop(columns=["시각_숫자"])
+        st.dataframe(display_df, use_container_width=True)
