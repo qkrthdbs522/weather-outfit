@@ -35,7 +35,7 @@ with st.expander("📘 프로젝트 설명서 보기 (클릭해 보세요)"):
         <div class='manual-box'>
             <ul>
                 <li><strong>프로젝트 목적:</strong> OpenWeatherMap 실시간 날씨 및 예보 API를 활용하여 <strong>개인 체질·외출 목적·일교차</strong>까지 반영한 맞춤형 옷차림을 추천합니다.</li>
-                <li><strong>(1) 오늘의 옷차림 & 외출 추천:</strong> 현재 기온과 개인별 체질 보정 온도, 외출 목적(출퇴근/운동/데이트)을 종합해 최적의 복장을 안내하며, 향후 24시간 일교차(10°C 이상) 및 밤 귀가 기온 하락 경고를 제공합니다.</li>
+                <li><strong>(1) 오늘의 옷차림 & 외출 추천:</strong> 현재 기온과 개인별 체질 보정 온도, 외출 목적(출퇴근/운동/데이트)을 종합해 최적의 복장을 안내하며, 향후 24시간 일교차 경고 및 하루 기온 변화 그래프를 제공합니다.</li>
                 <li><strong>(2) 시간대별 기온·강수 예보 분석:</strong> 향후 48시간(3시간 간격)의 기온·체감온도 변화와 강수확률(%)을 이중축 그래프로 시각화합니다.</li>
                 <li><strong>안전한 API 키 관리:</strong> Streamlit Secrets를 기본 지원하며, 인증키가 누락된 경우 사이드바에서 직접 입력할 수 있습니다.</li>
             </ul>
@@ -141,7 +141,6 @@ if menu == "(1) 오늘의 옷차림 & 외출 추천":
                 "얇은 옷을 여러 겹 겹쳐 입으세요!"
             )
 
-        # 낮과 밤(귀가 시간대) 기온 차이에 따른 귀가 팁
         night_drop = round(temp - gap_info["night_min_temp"], 1)
         if night_drop >= 5.0:
             st.info(
@@ -163,6 +162,34 @@ if menu == "(1) 오늘의 옷차림 & 외출 추천":
     st.subheader("🎒 외출 전 필수 체크리스트")
     for item in rec["extras"]:
         st.write(f"- {item}")
+
+    # 하루 동안(향후 24시간) 기온 변화 그래프 추가
+    if df_forecast is not None and not df_forecast.empty:
+        st.divider()
+        st.subheader(f"🌡️ {selected_city_label} 하루 동안(향후 24시간) 기온 변화 추이")
+
+        df_24h = df_forecast.head(8)  # 3시간 간격 x 8개 = 24시간
+        fig, ax = plt.subplots(figsize=(12, 4.5))
+        x = np.arange(len(df_24h))
+
+        ax.plot(x, df_24h["기온(°C)"], marker="o", color="tomato", linewidth=2.5, label="예상 기온(°C)")
+        ax.plot(x, df_24h["체감온도(°C)"], marker="s", linestyle="--", color="orange", linewidth=2, label="체감 온도(°C)")
+        ax.fill_between(x, df_24h["기온(°C)"], alpha=0.12, color="tomato")
+
+        # 각 시간대 기온 수치 라벨 표시
+        for idx, val in enumerate(df_24h["기온(°C)"]):
+            ax.text(idx, val + 0.4, f"{val:.1f}°", ha="center", va="bottom", fontsize=9, fontweight="bold", color="darkred")
+
+        ax.set_xticks(x)
+        ax.set_xticklabels(df_24h["시간"])
+        ax.set_ylabel("기온 (°C)")
+        ax.set_ylim(df_24h[["기온(°C)", "체감온도(°C)"]].min().min() - 2, df_24h[["기온(°C)", "체감온도(°C)"]].max().max() + 2.5)
+        ax.yaxis.grid(True, linestyle="--", alpha=0.6)
+        ax.legend(loc="upper right")
+        ax.set_title(f"{selected_city_label} 향후 24시간 기온 및 체감온도 변화 (3시간 간격)")
+
+        plt.tight_layout()
+        st.pyplot(fig)
 
 # ==============================================================================
 # 메뉴 (2) 시간대별 기온·강수 예보 분석
