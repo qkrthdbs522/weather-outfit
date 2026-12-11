@@ -53,11 +53,12 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-# 1. 메인 제목
+# 1. 메인 제목 (하단 공백 확대)
 st.markdown(
-    "<h1 style='text-align: center; margin-bottom: 1.5rem;'>🌤️ 실시간 날씨 기반 옷차림 & 외출 추천 대시보드</h1>",
+    "<h1 style='text-align: center; margin-bottom: 2.5rem;'>🌤️ 실시간 날씨 기반 옷차림 & 외출 추천 대시보드</h1>",
     unsafe_allow_html=True
 )
+add_space(20)
 
 # 2. 프로젝트 설명서
 with st.expander("📘 프로젝트 설명서 보기 (클릭해 보세요)"):
@@ -84,11 +85,10 @@ CITIES = {
     "서울 (Seoul)": "Seoul",
     "인천 (Incheon)": "Incheon",
     "대구 (Daegu)": "Daegu",
-    "대전 (Daejeon)": "Daegu",
+    "대전 (Daejeon)": "Daejeon",
     "광주 (Gwangju)": "Gwangju",
     "제주 (Jeju)": "Jeju"
 }
-CITIES["대전 (Daejeon)"] = "Daejeon"
 
 SENSITIVITY_MAP = {
     "추위를 많이 탐 (-2°C 보정)": -2.0,
